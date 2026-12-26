@@ -7,12 +7,16 @@ LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { pr
 expand_pkgid_and_map() {
   local PKGID="$1"
   local FUNC="$2"
-  if [[ "$PKGID" == *"*" ]]; then
-    local prefix="${PKGID%\*}"
-    # Convert (.*) to .* for regex matching to handle patterns like (.*).com.example.app
-    local regex_pattern=$(echo "$prefix" | sed 's/(\.\*)/.*/g')
-    echo "Expanding wildcard for PKGID: $PKGID (pattern: ^${regex_pattern})"
-    for receipt in $(pkgutil --pkgs | grep -E "^${regex_pattern}"); do
+  # Homebrew writes a receipt ID with an unknown prefix (the vendor's Team ID)
+  # as (.*).com.example.app, so (.*) is a wildcard as well as a trailing *.
+  if [[ "$PKGID" == *"*" || "$PKGID" == *"(.*)"* ]]; then
+    local prefix="${PKGID%\*}" anchor=""
+    # Without a trailing *, the receipt ID must match to its end.
+    [[ "$PKGID" == *"*" ]] || anchor='$'
+    # Escape the dots, then convert (.*) to .* for regex matching
+    local regex_pattern=$(echo "$prefix" | sed -e 's/\./\\./g' -e 's/(\\\.\*)/.*/g')
+    echo "Expanding wildcard for PKGID: $PKGID (pattern: ^${regex_pattern}${anchor})"
+    for receipt in $(pkgutil --pkgs | grep -E "^${regex_pattern}${anchor}"); do
       echo "Processing $receipt"
       "$FUNC" "$receipt"
     done
